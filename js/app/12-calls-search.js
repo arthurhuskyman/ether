@@ -408,11 +408,12 @@ function setCallPhaseActive() {
   resumeCallAudio("active");
   updateCallRecordStatus("active");
   if (state.callId && pendingRemoteStreams.has(state.callId)) {
-    const stream = pendingRemoteStreams.get(state.callId);
-    attachRemoteAudio(state.callId, stream);
-    if (stream.getVideoTracks().length > 0) attachRemoteVideo(state.callId, stream);
+    const p = pendingRemoteStreams.get(state.callId);
+    if (p.audio) attachRemoteAudio(state.callId, p.audio);
+    if (p.video) attachRemoteVideo(state.callId, p.video);
     pendingRemoteStreams.delete(state.callId);
   }
+  ensureRemoteAudio(state.callId);
 }
 
 async function findAudioOutputDevice(pattern) {
@@ -504,6 +505,17 @@ function applyCallVolume(id, v) {
     return;
   }
   try { el.volume = vol; } catch (e) {}
+}
+// При повторном звонке по тому же соединению трансивер переиспользуется и события "track" для звука может не быть,
+// а <audio> прошлого звонка уже удалён — тогда берём дорожку прямо из приёмника.
+function ensureRemoteAudio(id) {
+  const el = document.getElementById("remote-audio-" + id);
+  if (el && el.srcObject && el.srcObject.getAudioTracks().length) return;
+  const link = mesh && mesh.get(id);
+  if (!link || !link.pc || !link.pc.getTransceivers) return;
+  const t = link.pc.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === "audio" &&
+    x.receiver.track.readyState === "live" && (x.currentDirection === "sendrecv" || x.currentDirection === "recvonly"));
+  if (t) attachRemoteAudio(id, new MediaStream([t.receiver.track]));
 }
 function attachRemoteAudio(id, stream) {
   if (!stream) { etherLog("warn", "[audio] empty stream"); return; }

@@ -162,3 +162,24 @@ test("устойчивость: shutdownCallIfActive, восстановлени
   a.run(`typeof showBootRecovery === "function" && showBootRecovery();`); assert.ok(!a.document.getElementById("boot-recovery").classList.contains("hidden"));
   a.close();
 });
+
+test("видеозвонок: видеопоток не заменяет звук; при повторном звонке звук берётся из приёмника", async () => {
+  const a = await boot(); seed(a);
+  const r = J(a.run(`(() => {
+    const trk = (kind) => ({ kind, readyState: "live", addEventListener() {} });
+    const mk = (id, ...k) => { const t = k.map(trk); return { id, getTracks: () => t, getAudioTracks: () => t.filter((x) => x.kind === "audio"), getVideoTracks: () => t.filter((x) => x.kind === "video") }; };
+    const push = (s, kind) => mesh.dispatchEvent(new CustomEvent("remote-track", { detail: { id: "alice", stream: s, track: { kind } } }));
+    const el = () => document.getElementById("remote-audio-alice");
+    const o = {};
+    openCallScreen("alice", "calling"); push(mk("a", "audio"), "audio"); push(mk("v", "video"), "video");
+    setCallPhaseActive(); o.pending = el().srcObject.id;
+    push(mk("v2", "video"), "video"); o.active = el().srcObject.id;
+    closeCallScreen("completed");
+    window.MediaStream = function (t) { return Object.assign(mk("recv", "audio"), { id: "recv" }); };
+    mesh.links.set("alice", mkLink({ pc: { getTransceivers: () => [{ currentDirection: "sendrecv", receiver: { track: trk("audio") } }] } }));
+    openCallScreen("alice", "calling"); push(mk("v3", "video"), "video"); setCallPhaseActive(); o.reused = el() && el().srcObject.id;
+    closeCallScreen("completed");
+    return o; })()`));
+  assert.deepEqual(r, { pending: "a", active: "a", reused: "recv" });
+  a.close();
+});

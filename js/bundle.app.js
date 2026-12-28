@@ -11759,11 +11759,12 @@ try { vibrate([40, 60, 40]); } catch (e) {}
 resumeCallAudio("active");
 updateCallRecordStatus("active");
 if (state.callId && pendingRemoteStreams.has(state.callId)) {
-const stream = pendingRemoteStreams.get(state.callId);
-attachRemoteAudio(state.callId, stream);
-if (stream.getVideoTracks().length > 0) attachRemoteVideo(state.callId, stream);
+const p = pendingRemoteStreams.get(state.callId);
+if (p.audio) attachRemoteAudio(state.callId, p.audio);
+if (p.video) attachRemoteVideo(state.callId, p.video);
 pendingRemoteStreams.delete(state.callId);
 }
+ensureRemoteAudio(state.callId);
 }
 async function findAudioOutputDevice(pattern) {
 try {
@@ -11841,6 +11842,15 @@ if (g) { try { g.gain.value = vol; } catch (e) {} }
 return;
 }
 try { el.volume = vol; } catch (e) {}
+}
+function ensureRemoteAudio(id) {
+const el = document.getElementById("remote-audio-" + id);
+if (el && el.srcObject && el.srcObject.getAudioTracks().length) return;
+const link = mesh && mesh.get(id);
+if (!link || !link.pc || !link.pc.getTransceivers) return;
+const t = link.pc.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === "audio" &&
+x.receiver.track.readyState === "live" && (x.currentDirection === "sendrecv" || x.currentDirection === "recvonly"));
+if (t) attachRemoteAudio(id, new MediaStream([t.receiver.track]));
 }
 function attachRemoteAudio(id, stream) {
 if (!stream) { etherLog("warn", "[audio] empty stream"); return; }
@@ -14999,9 +15009,15 @@ mesh.addEventListener("remote-track", (ev) => {
 try {
 const { id, stream, track } = ev.detail;
 if (state.callId !== id) return;
-if (state.callPhase !== "active") { pendingRemoteStreams.set(id, stream); return; }
-attachRemoteAudio(id, stream);
-if (track && track.kind === "video") attachRemoteVideo(id, stream);
+const video = !!(track && track.kind === "video");
+if (state.callPhase !== "active") {
+const p = pendingRemoteStreams.get(id) || {};
+p[video ? "video" : "audio"] = stream;
+pendingRemoteStreams.set(id, p);
+return;
+}
+if (video) attachRemoteVideo(id, stream);
+else attachRemoteAudio(id, stream);
 } catch (e) {
 etherLog("error", "[remote-track] handler failed:", String(e && e.stack || e));
 }

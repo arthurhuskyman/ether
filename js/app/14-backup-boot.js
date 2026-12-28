@@ -505,9 +505,17 @@ if (payload && payload.kind === "call-state") {
       // внутри себя проверяет state.callId !== id — attachRemoteAudio такой
       // защиты не имеет, поэтому тут нужна она явно, симметрично.
       if (state.callId !== id) return;
-      if (state.callPhase !== "active") { pendingRemoteStreams.set(id, stream); return; }
-      attachRemoteAudio(id, stream);
-      if (track && track.kind === "video") attachRemoteVideo(id, stream);
+      // Звук и видео могут прийти РАЗНЫМИ потоками (переиспользованный трансивер сохраняет старый msid):
+      // поток без аудиодорожки не должен ни заменять звук в <audio>, ни вытеснять его из отложенных.
+      const video = !!(track && track.kind === "video");
+      if (state.callPhase !== "active") {
+        const p = pendingRemoteStreams.get(id) || {};
+        p[video ? "video" : "audio"] = stream;
+        pendingRemoteStreams.set(id, p);
+        return;
+      }
+      if (video) attachRemoteVideo(id, stream);
+      else attachRemoteAudio(id, stream);
     } catch (e) {
       etherLog("error", "[remote-track] handler failed:", String(e && e.stack || e));
     }
